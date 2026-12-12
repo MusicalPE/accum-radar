@@ -160,6 +160,26 @@ def prune():
                 h.unlink()
 
 
+def login_krx(tries: int = 4):
+    """돌려주는 값: True 로그인 성공 / False 아이디·비밀번호 문제 / None 서버 접속 자체가 안 됨"""
+    """pykrx 는 불러오는 순간 한국거래소에 로그인함.
+    서버 응답이 늦어 접속 오류가 나면 잠시 기다렸다가 다시 시도함 (아이디·비밀번호 오류는 바로 실패)."""
+    import requests
+    for i in range(tries):
+        try:
+            from pykrx.website.comm.auth import get_auth_session
+            return get_auth_session() is not None
+        except requests.exceptions.RequestException as e:
+            # 반쯤 불러온 pykrx 를 지워야 다음 시도 때 처음부터 다시 로그인함
+            for m in [m for m in sys.modules if m == "pykrx" or m.startswith("pykrx.")]:
+                del sys.modules[m]
+            wait = 60 * (i + 1)
+            log(f"한국거래소 접속 오류({type(e).__name__}). {wait}초 뒤 다시 시도합니다. ({i + 1}/{tries})")
+            if i < tries - 1:
+                time.sleep(wait)
+    return None
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--days", type=int, default=1, help="최근 며칠(평일 기준)을 채울지")
@@ -171,8 +191,11 @@ def main():
         log("KRX_ID / KRX_PW 가 설정되지 않았습니다. 저장소 Settings > Secrets 에 넣어 주세요.")
         sys.exit(1)
     # 로그인이 안 되면 모든 날이 빈 자료로 와서 휴장일로 잘못 기록되므로, 먼저 확인하고 멈춤
-    from pykrx.website.comm.auth import get_auth_session
-    if get_auth_session() is None:
+    ok = login_krx()
+    if ok is None:
+        log("한국거래소 서버가 계속 응답하지 않아 오늘은 멈춥니다. 다음 실행 때 빠진 날까지 함께 받습니다.")
+        sys.exit(1)
+    if not ok:
         log("KRX 로그인에 실패했습니다. 아이디·비밀번호를 확인해 주세요.")
         sys.exit(1)
 
